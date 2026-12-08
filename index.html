@@ -32,7 +32,7 @@ canvas{display:block;width:100%;aspect-ratio:16/9;background:#101329;touch-actio
     <div class="fighter-info p2 right"><div class="name">SATORU GOJO <span style="color:#63eaff">◆</span></div><div class="health"><i id="hp2"></i></div><div class="energy"><i id="en2"></i></div></div>
   </div>
   <canvas id="game" width="960" height="540" aria-label="Juego de lucha Jujutsu Clash"></canvas>
-  <div class="bottom"><div class="status" id="status">¡Prepárate para luchar!</div><div class="buttons"><button id="restart">↻ Reiniciar</button><button id="pause">Ⅱ Pausa</button></div></div>
+  <div class="bottom"><div class="status" id="status">¡Prepárate para luchar!</div><div class="buttons"><span id="levelBadge" style="color:#ffdd78;font-weight:800;font-size:13px;padding:8px 6px">Nivel 1</span><button id="nextLevel" style="display:none">⬆ Siguiente nivel</button><button id="restart">↻ Reiniciar</button><button id="pause">Ⅱ Pausa</button></div></div>
   <div class="mobile">
     <div class="cluster"><button data-key="a">◀</button><button data-key="d">▶</button><button data-key="w">▲</button></div>
     <div class="cluster"><button data-key="j">Golpe</button><button data-key="k">Patada</button><button data-key="l">大</button></div>
@@ -44,27 +44,61 @@ canvas{display:block;width:100%;aspect-ratio:16/9;background:#101329;touch-actio
 (()=>{
 const c=document.getElementById('game'),ctx=c.getContext('2d'),W=960,H=540,floor=438;
 const $=id=>document.getElementById(id);
-let keys={},particles=[],shake=0,paused=false,over=false,frame=0;
-const make=(x,name,color,accent,face)=>({x,y:floor,vx:0,vy:0,w:58,h:112,hp:100,en:35,face, name,color,accent,ground:true,attack:0,attackType:'',cool:0,flash:0,ai:face===-1,walk:0});
+let keys={},particles=[],shake=0,paused=false,over=false,frame=0,level=1;
+const make=(x,cfg,face,opts={})=>({x,y:floor,vx:0,vy:0,w:58,h:112,hp:100,maxHp:100,en:40,maxEn:100,face,...cfg,...opts,ground:true,attack:0,attackType:'',cool:0,flash:0,ai:face===-1,walk:0,trail:[]});
 let p1,p2,selected='YUJI';
 const roster={
- YUJI:{name:'YUJI ITADORI',color:'#d65b83',accent:'#ffb3c9'},
- GOJO:{name:'SATORU GOJO',color:'#d9e8ff',accent:'#58dcff'},
- SUKUNA:{name:'RYOMEN SUKUNA',color:'#8d263f',accent:'#ff554f'}
+ YUJI:{id:'YUJI',name:'YUJI ITADORI',color:'#1b2036',accent:'#e04a5f',skin:'#f4ccb8',hair:'#f6b7c8',eye:'#6b4a57',speed:4.9,power:1.02, specialName:'Puño Divergente',specialColor:'#ff4f7a',hair2:'#c96f8a'},
+ GOJO:{id:'GOJO',name:'SATORU GOJO',color:'#171c2f',accent:'#8fe9ff',skin:'#f4d6c8',hair:'#f7f9ff',eye:'#9befff',speed:5.2,power:0.95,specialName:'Azul',specialColor:'#7fdcff',hair2:'#dfe8ff'},
+ SUKUNA:{id:'SUKUNA',name:'RYOMEN SUKUNA',color:'#6a1f31',accent:'#ff7668',skin:'#efc1ab',hair:'#f5d7cb',eye:'#ff3f3f',speed:4.55,power:1.15,specialName:'Desmantelar',specialColor:'#ff4f4f',hair2:'#cf9a8d'}
 };
-function reset(){const enemyKey=Object.keys(roster).find(k=>k!==selected);const one=roster[selected],two=roster[enemyKey];p1=make(245,one.name,one.color,one.accent,1);p2=make(715,two.name,two.color,two.accent,-1);document.querySelector('.p1 .name').textContent=one.name;document.querySelector('.p2 .name').textContent=two.name;$('status').textContent=one.name+' contra '+two.name+' — ¡a luchar!';particles=[];shake=0;over=false;paused=false;frame=0;$('status').textContent='¡Combate iniciado!';$('pause').textContent='Ⅱ Pausa';}
+function levelScale(l){return {hp:Math.round(100*(1+(l-1)*0.16)), power:1+(l-1)*0.08, speed:Math.min(7.2, (roster[Object.keys(roster).find(k=>k!==selected)||'GOJO'].speed) * (1+(l-1)*0.03)), en:Math.min(80,40+(l-1)*4)};}
+function reset(nextLevel=false){if(!nextLevel) level=1; const enemyKey=Object.keys(roster).find(k=>k!==selected)||'GOJO';const one=roster[selected],two=roster[enemyKey];const s=levelScale(level);
+ p1=make(245,one,1);
+ p2=make(715,{...two, speed:Math.min(7.2,two.speed*(1+(level-1)*0.03)), power:two.power*(1+(level-1)*0.08)},-1,{maxHp:s.hp,hp:s.hp,en:Math.min(70,35+(level-1)*3),maxEn:100});
+ document.querySelector('.p1 .name').innerHTML=one.name+' <span style="color:'+one.accent+'">◆</span>';document.querySelector('.p2 .name').innerHTML=two.name+' <span style="color:'+two.accent+'">◆</span> <span style="color:#ffdd78;font-size:11px">NV.'+level+'</span>';
+ $('status').textContent=one.name+' vs '+two.name+' — Nivel '+level+' ¡a luchar!';$('levelBadge').textContent='Nivel '+level; $('nextLevel').style.display='none';
+ particles=[];shake=0;over=false;paused=false;frame=0;$('pause').textContent='Ⅱ Pausa';
+}
+function nextLevel(){ if(over && p1.hp>0){ level++; reset(true); } }
 reset();
-function hit(a,b,dmg,force){if(a.attack<=0||a.cool>0)return;let reach=a.attackType==='special'?210: a.attackType==='kick'?105:88;let dx=(b.x-a.x)*a.face;if(dx>0&&dx<reach&&Math.abs((b.y-b.h/2)-(a.y-a.h/2))<100){let damage=dmg;if(a.attackType==='special'&&b.en>25){damage*=.55;burst(b.x,b.y-b.h/2,'#70eaff',14)}b.hp=Math.max(0,b.hp-damage);b.vx=a.face*force;b.vy=-3;b.flash=9;a.cool=22;shake=9;burst(b.x,b.y-b.h/2,a.accent,13);$('status').textContent=a.attackType==='special'?'¡TÉCNICA MALDITA IMPACTA!':'¡Golpe conectado!';}}
-function burst(x,y,color,n){for(let i=0;i<n;i++){let ang=Math.random()*Math.PI*2,s=2+Math.random()*7;particles.push({x,y,vx:Math.cos(ang)*s,vy:Math.sin(ang)*s,life:18+Math.random()*20,color,r:2+Math.random()*5})}}
-function act(a,type){if(over||paused||a.cool>0||a.attack>0)return;if(type==='special'){if(a.en<35){$('status').textContent='¡Necesitas más energía maldita!';return}a.en-=35;a.attack=24;a.attackType=type;burst(a.x+a.face*55,a.y-65,a.accent,22)}else{a.attack=type==='kick'?15:11;a.attackType=type;a.en=Math.min(100,a.en+7)}}
+function hit(a,b,dmg,force){if(a.attack<=0||a.cool>0)return;
+ let reach=a.attackType==='special'?(a.id==='GOJO'?260:a.id==='SUKUNA'?230:170):(a.attackType==='kick'?108:90);
+ let dx=(b.x-a.x)*a.face;
+ if(dx>0&&dx<reach&&Math.abs((b.y-b.h/2)-(a.y-a.h/2))<105){
+  let damage=dmg*(a.power||1);
+  if(a.attackType==='special'&&b.en>25){damage*=.7;burst(b.x,b.y-b.h/2,'#70eaff',10)}
+  b.hp=Math.max(0,b.hp-damage);b.vx=a.face*force;b.vy=a.attackType==='special'?-4:-3;b.flash=10;a.cool=a.attackType==='special'?18:16;shake=a.attackType==='special'?12:8;
+  burst(b.x,b.y-b.h/2,a.specialColor||a.accent,a.attackType==='special'?20:12);
+  $('status').textContent=a.attackType==='special'?('¡'+a.specialName+' impacta!'):'¡Golpe conectado!';
+ }
+}
+function burst(x,y,color,n){for(let i=0;i<n;i++){let ang=Math.random()*Math.PI*2,s=2+Math.random()*8;particles.push({x,y,vx:Math.cos(ang)*s,vy:Math.sin(ang)*s,life:18+Math.random()*24,color,r:2+Math.random()*5})}}
+function act(a,type){if(over||paused||a.cool>0||a.attack>0)return;
+ if(type==='special'){
+  if(a.en<35){if(!a.ai)$('status').textContent='¡Necesitas más energía maldita!';return}
+  a.en-=35; a.attack=a.id==='GOJO'?28:24; a.attackType=type;
+  burst(a.x+a.face*60,a.y-70,a.specialColor||a.accent,a.id==='SUKUNA'?28:20);
+  $('status').textContent='¡'+a.name.split(' ')[0]+' usa '+a.specialName+'!';
+ } else {
+  a.attack=type==='kick'?14:10; a.attackType=type; a.en=Math.min(a.maxEn,a.en+8);
+ }
+}
 function updateFighter(a,opp,player){if(a.hp<=0)return;
- a.cool=Math.max(0,a.cool-1);a.attack=Math.max(0,a.attack-1);a.flash=Math.max(0,a.flash-1);a.en=Math.min(100,a.en+.035);
- if(player){a.vx=0;if(keys.a)a.vx=-4.5;if(keys.d)a.vx=4.5;if(keys.w&&a.ground){a.vy=-13;a.ground=false}}
- else if(!over){let dx=opp.x-a.x;a.vx=Math.abs(dx)>95?Math.sign(dx)*2.1:0;if(Math.abs(dx)<112&&Math.random()<.035)act(a,Math.random()<.65?'kick':'punch');if(Math.abs(dx)>140&&Math.random()<.008&&a.ground){a.vy=-11;a.ground=false} }
- a.face=player?(opp.x>=a.x?1:-1):(opp.x>=a.x?1:-1);
- if(a.attack>0){a.vx*=.35;hit(a,opp,a.attackType==='special'?20:a.attackType==='kick'?10:7,a.attackType==='special'?12:7)}
- a.x+=a.vx;a.vy+=.62;a.y+=a.vy;if(a.y>=floor){a.y=floor;a.vy=0;a.ground=true}
- a.x=Math.max(55,Math.min(W-55,a.x));a.walk+=Math.abs(a.vx)*.08;
+ a.cool=Math.max(0,a.cool-1);a.attack=Math.max(0,a.attack-1);a.flash=Math.max(0,a.flash-1);a.en=Math.min(a.maxEn,a.en+.05);
+ if(player){a.vx=0;if(keys.a)a.vx=-a.speed;if(keys.d)a.vx=a.speed;if(keys.w&&a.ground){a.vy=-13.5;a.ground=false}}
+ else if(!over){
+  let dx=opp.x-a.x,dist=Math.abs(dx);
+  a.vx=dist>95?Math.sign(dx)*(a.speed*0.52): (dist<70?-Math.sign(dx||1)*0.8:0);
+  if(dist<120&&Math.random()<.04)act(a,Math.random()<.55?'kick':'punch');
+  if(dist<220&&dist>90&&a.en>=35&&Math.random()<.012)act(a,'special');
+  if((dist>170||Math.random()<.002)&&a.ground&&Math.random()<.02){a.vy=-12;a.ground=false}
+ }
+ a.face=opp.x>=a.x?1:-1;
+ if(a.attack>0){a.vx*=a.attackType==='special'&&a.id==='GOJO'?.15:.35; let dmg=a.attackType==='special'?(a.id==='SUKUNA'?24:a.id==='GOJO'?18:20):a.attackType==='kick'?10:7; let force=a.attackType==='special'?(a.id==='YUJI'?14:11):a.attackType==='kick'?8:6; hit(a,opp,dmg,force); }
+ a.x+=a.vx;a.vy+=.65;a.y+=a.vy;if(a.y>=floor){a.y=floor;a.vy=0;a.ground=true}
+ a.x=Math.max(55,Math.min(W-55,a.x));a.walk+=Math.abs(a.vx)*.09 + (a.ground?0.02:0);
+ a.trail.unshift({x:a.x,y:a.y-a.h/2,a:a.attackType==='special'?0.35:0}); if(a.trail.length>8) a.trail.pop();
 }
 function drawBackground(){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#171b3d');g.addColorStop(.7,'#29234a');g.addColorStop(1,'#111326');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
  // moon
@@ -74,42 +108,242 @@ function drawBackground(){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop
  ctx.fillStyle='#39304e';ctx.fillRect(0,floor,W,H-floor);ctx.fillStyle='#62527c';ctx.fillRect(0,floor,W,5);
  for(let x=0;x<W;x+=60){ctx.strokeStyle='#716087';ctx.globalAlpha=.25;ctx.beginPath();ctx.moveTo(x,floor+5);ctx.lineTo(x-40,H);ctx.stroke();ctx.globalAlpha=1}
 }
-function drawFighter(a){let x=a.x,y=a.y,dir=a.face,walking=Math.sin(a.walk)*5;ctx.save();ctx.translate(x,y);ctx.scale(dir,1);
- if(a.flash){ctx.globalAlpha=.55+Math.random()*.4}
+function drawFighter(a){
+ let dir=a.face,walking=Math.sin(a.walk)*5,crouch=a.attackType==='kick'&&a.attack>0?4:0;
+ const ink='#14141a';
+ ctx.save();ctx.translate(a.x,a.y);ctx.scale(dir,1);
+ if(a.flash){ctx.globalAlpha=.55+Math.random()*.35}
  // shadow
- ctx.globalAlpha*=.25;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,0,40,9,0,0,7);ctx.fill();ctx.globalAlpha=a.flash? .6:1;
- // legs
- ctx.strokeStyle='#101321';ctx.lineWidth=16;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-12,-37);ctx.lineTo(-15+walking,-7);ctx.moveTo(12,-37);ctx.lineTo(17-walking,-7);ctx.stroke();
+ ctx.save();ctx.globalAlpha=.22;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,0,44,10,0,0,Math.PI*2);ctx.fill();ctx.restore();
+ // cursed aura (manga-style)
+ if(a.en>60|| (a.attackType==='special'&&a.attack>0)){
+  ctx.save();ctx.globalAlpha=a.attackType==='special'?.22:.08;ctx.strokeStyle=a.specialColor||a.accent;ctx.lineWidth=2;
+  for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(0,-60,30+i*10,44+i*10,0,0,Math.PI*2);ctx.stroke();}
+  ctx.restore();
+ }
+ // legs (slimmer, manga silhouette)
+ ctx.strokeStyle=ink;ctx.lineWidth=10;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(-10,-38+crouch);ctx.lineTo(-14+walking,-8);ctx.moveTo(10,-38+crouch);ctx.lineTo(16-walking,-8);ctx.stroke();
+ ctx.strokeStyle=a.id==='YUJI'? '#2a2f49':a.id==='GOJO'?'#1a2238':'#4a1a28';ctx.lineWidth=14;
+ ctx.beginPath();ctx.moveTo(-11,-40+crouch);ctx.lineTo(-14+walking,-20);ctx.moveTo(11,-40+crouch);ctx.lineTo(16-walking,-20);ctx.stroke();
  // shoes
- ctx.strokeStyle=a.accent;ctx.lineWidth=12;ctx.beginPath();ctx.moveTo(-15+walking,-8);ctx.lineTo(-24+walking,0);ctx.moveTo(17-walking,-8);ctx.lineTo(27-walking,0);ctx.stroke();
- // body
- ctx.fillStyle=a.color;ctx.beginPath();ctx.roundRect(-25,-91,50,58,12);ctx.fill();
- ctx.fillStyle=a.accent;ctx.fillRect(-25,-91,50,8);
- // collar / details
- ctx.fillStyle='#17172c';ctx.beginPath();ctx.moveTo(-13,-90);ctx.lineTo(0,-72);ctx.lineTo(13,-90);ctx.fill();
- // arm
- ctx.strokeStyle=a.color;ctx.lineWidth=14;ctx.beginPath();ctx.moveTo(18,-78);ctx.lineTo(a.attack>0?52:30,-60);ctx.stroke();
- ctx.fillStyle='#f0c4b8';ctx.beginPath();ctx.arc(a.attack>0?53:31,-59,9,0,7);ctx.fill();
- // head
- ctx.fillStyle='#f0c4b8';ctx.beginPath();ctx.arc(0,-111,23,0,7);ctx.fill();
- // hair
- ctx.fillStyle=a.name.includes('YUJI')?'#e7a1ad':a.name.includes('SUKUNA')?'#d8a09b':'#e9f4ff';ctx.beginPath();ctx.moveTo(-23,-117);ctx.lineTo(-18,-139);ctx.lineTo(-6,-128);ctx.lineTo(1,-145);ctx.lineTo(10,-128);ctx.lineTo(23,-137);ctx.lineTo(20,-107);ctx.lineTo(-20,-105);ctx.fill();
- if(a.name.includes('GOJO')){ctx.fillStyle='#17233d';ctx.fillRect(-22,-119,44,8)}else if(a.name.includes('SUKUNA')){ctx.fillStyle='#6d1d2b';ctx.fillRect(-20,-117,40,5);ctx.strokeStyle='#4b1728';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-13,-125);ctx.lineTo(-7,-117);ctx.moveTo(10,-125);ctx.lineTo(15,-117);ctx.stroke()}else{ctx.fillStyle='#713b65';ctx.fillRect(-20,-117,40,5)}
- ctx.fillStyle='#25213a';ctx.fillRect(5,-112,7,3);
- // attack aura
- if(a.attackType==='special'&&a.attack>0){ctx.strokeStyle=a.accent;ctx.lineWidth=4;ctx.globalAlpha=.7;ctx.beginPath();ctx.arc(55,-72,35+Math.sin(frame)*8,-1.2,1.2);ctx.stroke()}
+ ctx.fillStyle=a.id==='GOJO'?'#e9eef7':'#ece6ea';ctx.beginPath();ctx.ellipse(-18+walking,-4,10,5,0,0,Math.PI*2);ctx.ellipse(20-walking,-4,10,5,0,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.stroke();
+ // pants
+ ctx.fillStyle=a.id==='YUJI'?'#3a415f':a.id==='GOJO'?'#20283f':'#d7d2cf';
+ if(a.id==='SUKUNA'){
+  // pantalón ancho tipo hakama claro
+  ctx.beginPath();ctx.moveTo(-24,-58+crouch);ctx.lineTo(24,-58+crouch);ctx.lineTo(32,-28+crouch);ctx.lineTo(8,-24+crouch);ctx.lineTo(0,-36+crouch);ctx.lineTo(-8,-24+crouch);ctx.lineTo(-32,-28+crouch);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.stroke();
+  ctx.strokeStyle='#8a7f7a';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(0,-52+crouch);ctx.lineTo(0,-30+crouch);ctx.stroke();
+ } else {
+  ctx.beginPath();ctx.moveTo(-22,-58+crouch);ctx.lineTo(22,-58+crouch);ctx.lineTo(26,-34+crouch);ctx.lineTo(6,-30+crouch);ctx.lineTo(0,-40+crouch);ctx.lineTo(-6,-30+crouch);ctx.lineTo(-26,-34+crouch);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.stroke();
+ }
+ // torso / uniform
+ ctx.fillStyle=a.color;ctx.beginPath();ctx.roundRect(-24,-100+crouch,48,48,10);ctx.fill();
+ ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.stroke();
+ if(a.id==='YUJI'){
+  // Uniforme Jujutsu High (estilo manga)
+  ctx.fillStyle='#23283d';ctx.fillRect(-24,-100+crouch,48,48);
+  // cuello/solapa roja
+  ctx.fillStyle='#c63f5a';ctx.beginPath();ctx.moveTo(-16,-100+crouch);ctx.lineTo(-6,-84+crouch);ctx.lineTo(0,-96+crouch);ctx.lineTo(6,-84+crouch);ctx.lineTo(16,-100+crouch);ctx.lineTo(16,-92+crouch);ctx.lineTo(6,-78+crouch);ctx.lineTo(-6,-78+crouch);ctx.lineTo(-16,-92+crouch);ctx.closePath();ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=1.4;ctx.stroke();
+  // capucha roja
+  ctx.fillStyle='#b83a55';ctx.beginPath();ctx.ellipse(0,-96+crouch,19,7,0,Math.PI,Math.PI*2);ctx.lineTo(18,-90+crouch);ctx.quadraticCurveTo(0,-84+crouch,-18,-90+crouch);ctx.closePath();ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
+  // botones dorados
+  ctx.fillStyle='#e7c26a';for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(-10,-74+crouch+i*9,1.8,0,Math.PI*2);ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=.8;ctx.stroke();}
+  // línea central
+  ctx.strokeStyle='#8a93ad';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(0,-78+crouch);ctx.lineTo(0,-54+crouch);ctx.stroke();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.strokeRect(-24,-100+crouch,48,48);
+ } else if(a.id==='GOJO'){
+  // dark uniform + high collar
+  ctx.fillStyle='#121828';ctx.fillRect(-24,-100+crouch,48,48);
+  ctx.strokeStyle='#2a3558';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(0,-100+crouch);ctx.lineTo(0,-54+crouch);ctx.stroke();
+  ctx.fillStyle='#0f1524';ctx.beginPath();ctx.moveTo(-16,-100+crouch);ctx.lineTo(-6,-86+crouch);ctx.lineTo(-2,-100+crouch);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(16,-100+crouch);ctx.lineTo(6,-86+crouch);ctx.lineTo(2,-100+crouch);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.strokeRect(-24,-100+crouch,48,48);
+ } else {
+  // Sukuna: torso marcado + pantalón ancho (look manga)
+  ctx.fillStyle='#7a2437';ctx.fillRect(-24,-100+crouch,48,12);
+  // pecho con marcas
+  ctx.fillStyle='#e8c8b7';ctx.beginPath();ctx.moveTo(-15,-88+crouch);ctx.lineTo(0,-54+crouch);ctx.lineTo(15,-88+crouch);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.6;ctx.stroke();
+  // tatuajes/lineas
+  ctx.strokeStyle='#2b1218';ctx.lineWidth=1.8;ctx.beginPath();
+  ctx.moveTo(0,-86+crouch);ctx.lineTo(0,-58+crouch);
+  ctx.moveTo(-12,-80+crouch);ctx.lineTo(-5,-74+crouch);ctx.moveTo(12,-80+crouch);ctx.lineTo(5,-74+crouch);
+  ctx.moveTo(-12,-66+crouch);ctx.lineTo(-5,-62+crouch);ctx.moveTo(12,-66+crouch);ctx.lineTo(5,-62+crouch);
+  ctx.moveTo(-8,-58+crouch);ctx.lineTo(8,-58+crouch);ctx.stroke();
+  // marcas en hombros
+  ctx.strokeStyle='#2b1218';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(-18,-90+crouch,5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(18,-90+crouch,5,0,Math.PI*2);ctx.stroke();
+  // collar del kimono abierto
+  ctx.fillStyle='#8b2a3d';ctx.beginPath();ctx.moveTo(-24,-100+crouch);ctx.lineTo(-10,-84+crouch);ctx.lineTo(-24,-74+crouch);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(24,-100+crouch);ctx.lineTo(10,-84+crouch);ctx.lineTo(24,-74+crouch);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+ }
+ // belt
+ ctx.fillStyle=a.id==='SUKUNA'?'#cfa7a0':a.accent;ctx.fillRect(-20,-54+crouch,40,6);ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.strokeRect(-20,-54+crouch,40,6);
+ if(a.id==='SUKUNA'){ctx.fillStyle='#7a2437';ctx.fillRect(-4,-54+crouch,8,6);}
+ // arms
+ let punch=a.attack>0&&a.attackType!=='kick';
+ let armX=punch?60:32, armY=punch?-74+crouch:-62+crouch;
+ // back arm
+ ctx.strokeStyle=a.color;ctx.lineWidth=11;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-16,-84+crouch);ctx.lineTo(-30,-62+crouch+walking*.2);ctx.stroke();ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+ // front arm
+ ctx.strokeStyle=a.color;ctx.lineWidth=12;ctx.beginPath();ctx.moveTo(18,-86+crouch);ctx.lineTo(armX,armY);ctx.stroke();ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+ // sleeve cuffs / forearm details
+ if(a.id==='YUJI'){
+  ctx.fillStyle='#c63f5a';ctx.save();ctx.translate(armX-10,armY-2);ctx.rotate(punch?-0.2:0.5);ctx.fillRect(-3,-8,8,10);ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.strokeRect(-3,-8,8,10);ctx.restore();
+ } else if(a.id==='SUKUNA'){
+  // wrist/forearm tattoos
+  ctx.strokeStyle='#2b1218';ctx.lineWidth=1.5;ctx.beginPath();
+  ctx.moveTo(armX-10,armY-4);ctx.lineTo(armX-2,armY+1);ctx.moveTo(armX-12,armY+3);ctx.lineTo(armX-4,armY+8);
+  ctx.moveTo(-28,-66+crouch);ctx.lineTo(-22,-62+crouch);ctx.stroke();
+  // nails darkened
+ }
+ // fist
+ ctx.fillStyle=a.skin;ctx.beginPath();ctx.arc(armX,armY,8.5,0,Math.PI*2);ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+ if(a.id==='SUKUNA'){ctx.fillStyle='#6e3a42';for(let i=-1;i<=1;i++){ctx.beginPath();ctx.arc(armX+7,armY+i*3,1.2,0,Math.PI*2);ctx.fill();}}
+ // kick
+ if(a.attackType==='kick'&&a.attack>0){
+  ctx.strokeStyle=a.id==='YUJI'? '#343a57':a.id==='GOJO'?'#20283f':'#6a2434';ctx.lineWidth=14;ctx.beginPath();ctx.moveTo(14,-36);ctx.lineTo(58,-18);ctx.stroke();
+  ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+  ctx.fillStyle=a.id==='GOJO'?'#e9eef7':'#ece6ea';ctx.beginPath();ctx.ellipse(62,-16,11,6,-.2,0,Math.PI*2);ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
+  ctx.save();ctx.globalAlpha=.3;ctx.strokeStyle=a.specialColor||a.accent;ctx.lineWidth=3;ctx.beginPath();ctx.arc(58,-20,20,-0.6,1.1);ctx.stroke();ctx.restore();
+ }
+ // neck
+ ctx.fillStyle=a.skin;ctx.fillRect(-6,-104+crouch,12,9);ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.strokeRect(-6,-104+crouch,12,9);
+ // head (more angular manga jaw)
+ ctx.fillStyle=a.skin;ctx.beginPath();
+ ctx.moveTo(-20,-126+crouch);ctx.quadraticCurveTo(-22,-110+crouch,-10,-98+crouch);ctx.quadraticCurveTo(0,-94+crouch,10,-98+crouch);ctx.quadraticCurveTo(22,-110+crouch,20,-126+crouch);ctx.quadraticCurveTo(12,-140+crouch,0,-142+crouch);ctx.quadraticCurveTo(-12,-140+crouch,-20,-126+crouch);ctx.closePath();ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=1.6;ctx.stroke();
+ // ears
+ ctx.fillStyle=a.skin;ctx.beginPath();ctx.arc(-20,-114+crouch,3.5,0,Math.PI*2);ctx.arc(20,-114+crouch,3.5,0,Math.PI*2);ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=1;ctx.stroke();
+ // hair (manga shapes)
+ ctx.fillStyle=a.hair;ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.beginPath();
+ if(a.id==='GOJO'){
+  // spiky white hair
+  ctx.moveTo(-24,-124+crouch);ctx.lineTo(-28,-138+crouch);ctx.lineTo(-16,-132+crouch);ctx.lineTo(-14,-150+crouch);ctx.lineTo(-4,-136+crouch);ctx.lineTo(4,-154+crouch);ctx.lineTo(12,-136+crouch);ctx.lineTo(24,-148+crouch);ctx.lineTo(28,-132+crouch);ctx.lineTo(22,-120+crouch);ctx.quadraticCurveTo(0,-128+crouch,-22,-120+crouch);ctx.closePath();ctx.fill();ctx.stroke();
+  // side strands
+  ctx.beginPath();ctx.moveTo(-24,-124+crouch);ctx.lineTo(-18,-112+crouch);ctx.lineTo(-14,-122+crouch);ctx.moveTo(24,-124+crouch);ctx.lineTo(18,-112+crouch);ctx.lineTo(14,-122+crouch);ctx.stroke();
+ } else if(a.id==='SUKUNA'){
+  // cabello salmón/rosado despeinado (más manga)
+  ctx.moveTo(-24,-122+crouch);ctx.lineTo(-26,-136+crouch);ctx.lineTo(-16,-130+crouch);ctx.lineTo(-12,-150+crouch);ctx.lineTo(-2,-134+crouch);ctx.lineTo(8,-152+crouch);ctx.lineTo(16,-134+crouch);ctx.lineTo(28,-142+crouch);ctx.lineTo(24,-118+crouch);ctx.quadraticCurveTo(0,-126+crouch,-24,-118+crouch);ctx.closePath();ctx.fill();ctx.stroke();
+  // mechones frontales
+  ctx.beginPath();ctx.moveTo(-10,-126+crouch);ctx.lineTo(-6,-110+crouch);ctx.lineTo(-2,-124+crouch);ctx.moveTo(6,-126+crouch);ctx.lineTo(10,-110+crouch);ctx.lineTo(14,-124+crouch);ctx.stroke();
+  // laterales rapados
+  ctx.strokeStyle='#8a6a64';ctx.lineWidth=1;for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(-22,-116+crouch+i*3.5);ctx.lineTo(-14,-116+crouch+i*3.5);ctx.stroke();ctx.beginPath();ctx.moveTo(14,-112+crouch+i*3);ctx.lineTo(20,-112+crouch+i*3);ctx.stroke();}
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;
+ } else {
+  // Yuji: cabello rosado puntiagudo + undercut (más reconocible)
+  ctx.moveTo(-25,-122+crouch);ctx.lineTo(-28,-138+crouch);ctx.lineTo(-16,-130+crouch);ctx.lineTo(-12,-152+crouch);ctx.lineTo(-2,-136+crouch);ctx.lineTo(8,-154+crouch);ctx.lineTo(18,-136+crouch);ctx.lineTo(28,-144+crouch);ctx.lineTo(24,-118+crouch);ctx.quadraticCurveTo(0,-128+crouch,-25,-118+crouch);ctx.closePath();ctx.fill();ctx.stroke();
+  // mechones frontales
+  ctx.beginPath();ctx.moveTo(-8,-126+crouch);ctx.lineTo(-4,-110+crouch);ctx.lineTo(0,-124+crouch);ctx.moveTo(4,-126+crouch);ctx.lineTo(8,-110+crouch);ctx.lineTo(12,-124+crouch);ctx.stroke();
+  // undercut
+  ctx.fillStyle=a.hair2||a.hair;ctx.globalAlpha=.9;
+  ctx.beginPath();ctx.moveTo(-23,-120+crouch);ctx.lineTo(-15,-106+crouch);ctx.lineTo(-9,-120+crouch);ctx.closePath();ctx.fill();ctx.strokeStyle=ink;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(23,-120+crouch);ctx.lineTo(15,-106+crouch);ctx.lineTo(9,-120+crouch);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.globalAlpha=1;
+ }
+ // face details (manga style)
+ if(a.id==='GOJO'){
+  // blindfold/bandage over eyes
+  ctx.fillStyle='#1b2235';ctx.beginPath();ctx.roundRect(-23,-124+crouch,46,14,7);ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.stroke();
+  // folds
+  ctx.strokeStyle='#6f7ea0';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-12,-121+crouch);ctx.lineTo(-4,-113+crouch);ctx.moveTo(8,-123+crouch);ctx.lineTo(14,-115+crouch);ctx.stroke();
+  // tiny nose/mouth
+  ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(2,-110+crouch);ctx.lineTo(4,-106+crouch);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-4,-101+crouch);ctx.quadraticCurveTo(0,-99+crouch,4,-101+crouch);ctx.stroke();
+ } else {
+  // brows
+  ctx.strokeStyle=ink;ctx.lineWidth=1.8;ctx.beginPath();ctx.moveTo(-14,-123+crouch);ctx.lineTo(-4,-125+crouch);ctx.moveTo(4,-125+crouch);ctx.lineTo(14,-123+crouch);ctx.stroke();
+  // eyes
+  if(a.id==='SUKUNA'){
+   // ojos amenazantes
+   ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-7,-114+crouch,5.2,3.1,-0.15,0,Math.PI*2);ctx.ellipse(8,-114+crouch,5.2,3.1,0.15,0,Math.PI*2);ctx.fill();
+   ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+   ctx.fillStyle='#ff3b3b';ctx.beginPath();ctx.arc(-5.4,-114+crouch,1.9,0,Math.PI*2);ctx.arc(9.6,-114+crouch,1.9,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle=ink;ctx.beginPath();ctx.arc(-5.4,-114+crouch,.85,0,Math.PI*2);ctx.arc(9.6,-114+crouch,.85,0,Math.PI*2);ctx.fill();
+   // párpados pesados
+   ctx.strokeStyle=ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(-13,-117+crouch);ctx.lineTo(-2,-111+crouch);ctx.moveTo(14,-117+crouch);ctx.lineTo(3,-111+crouch);ctx.stroke();
+   // marcas faciales tipo manga
+   ctx.strokeStyle='#3b141b';ctx.lineWidth=1.4;ctx.beginPath();
+   // frente
+   ctx.moveTo(0,-140+crouch);ctx.lineTo(0,-126+crouch);ctx.moveTo(-4,-133+crouch);ctx.lineTo(4,-133+crouch);
+   // ojos extra / líneas
+   ctx.moveTo(-12,-129+crouch);ctx.lineTo(-8,-126+crouch);ctx.lineTo(-4,-129+crouch);
+   ctx.moveTo(4,-129+crouch);ctx.lineTo(8,-126+crouch);ctx.lineTo(12,-129+crouch);
+   // mejillas/puente
+   ctx.moveTo(-18,-123+crouch);ctx.lineTo(-13,-118+crouch);ctx.moveTo(18,-123+crouch);ctx.lineTo(13,-118+crouch);
+   ctx.moveTo(-10,-106+crouch);ctx.lineTo(-4,-103+crouch);ctx.moveTo(10,-106+crouch);ctx.lineTo(4,-103+crouch);
+   ctx.stroke();
+   // nariz/boca
+   ctx.strokeStyle=ink;ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(1,-110+crouch);ctx.lineTo(3,-106+crouch);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(-5,-100+crouch);ctx.quadraticCurveTo(0,-97+crouch,6,-100+crouch);ctx.stroke();
+   // marcas en barbilla
+   ctx.strokeStyle='#3b141b';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(-2,-99+crouch);ctx.lineTo(-2,-95+crouch);ctx.moveTo(2,-99+crouch);ctx.lineTo(2,-95+crouch);ctx.stroke();
+  } else {
+   // Yuji eyes (más manga)
+   ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-7,-114+crouch,4.8,3.3,0,0,Math.PI*2);ctx.ellipse(8,-114+crouch,4.8,3.3,0,0,Math.PI*2);ctx.fill();
+   ctx.strokeStyle=ink;ctx.lineWidth=1.2;ctx.stroke();
+   ctx.fillStyle='#7a5a63';ctx.beginPath();ctx.arc(-5.6,-113.5+crouch,1.9,0,Math.PI*2);ctx.arc(9.4,-113.5+crouch,1.9,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle=ink;ctx.beginPath();ctx.arc(-5.6,-113.5+crouch,.85,0,Math.PI*2);ctx.arc(9.4,-113.5+crouch,.85,0,Math.PI*2);ctx.fill();
+   // párpados superiores suaves
+   ctx.strokeStyle=ink;ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(-12,-117+crouch);ctx.quadraticCurveTo(-7,-119+crouch,-2,-116+crouch);ctx.moveTo(3,-116+crouch);ctx.quadraticCurveTo(8,-119+crouch,13,-117+crouch);ctx.stroke();
+   // marcas bajo ojos (Yuji)
+   ctx.strokeStyle='#7f5f6a';ctx.lineWidth=1.1;ctx.beginPath();
+   ctx.moveTo(-11,-110+crouch);ctx.lineTo(-9,-107+crouch);ctx.moveTo(-7,-109+crouch);ctx.lineTo(-5,-106+crouch);
+   ctx.moveTo(5,-109+crouch);ctx.lineTo(7,-106+crouch);ctx.moveTo(9,-110+crouch);ctx.lineTo(11,-107+crouch);ctx.stroke();
+   // cejas pequeñas
+   ctx.strokeStyle=ink;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(-13,-123+crouch);ctx.lineTo(-5,-125+crouch);ctx.moveTo(5,-125+crouch);ctx.lineTo(13,-123+crouch);ctx.stroke();
+   // cicatriz pequeña
+   ctx.strokeStyle='#9a7683';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(13,-126+crouch);ctx.lineTo(17,-122+crouch);ctx.stroke();
+   // nariz/boca
+   ctx.strokeStyle=ink;ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(1,-110+crouch);ctx.lineTo(3,-106+crouch);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(-4,-101+crouch);ctx.quadraticCurveTo(0,-99+crouch,4,-101+crouch);ctx.stroke();
+  }
+ }
+ // special effect
+ if(a.attackType==='special'&&a.attack>0){
+  if(a.id==='GOJO'){
+   ctx.save();ctx.globalAlpha=.8;ctx.fillStyle='#9eeeff';ctx.shadowColor='#7de7ff';ctx.shadowBlur=26;ctx.beginPath();ctx.arc(82,-74+crouch,20+Math.sin(frame*.4)*4,0,Math.PI*2);ctx.fill();
+   ctx.shadowBlur=0;ctx.strokeStyle='#d8fbff';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(82,-74+crouch,34+Math.sin(frame*.4)*4,-1.1,1.1);ctx.stroke();
+   ctx.globalAlpha=.35;ctx.strokeStyle='#baf6ff';ctx.beginPath();ctx.arc(82,-74+crouch,46+Math.sin(frame*.4)*3,0,Math.PI*2);ctx.stroke();ctx.restore();
+  } else if(a.id==='SUKUNA'){
+   ctx.save();ctx.globalAlpha=.85;ctx.strokeStyle='#ff766f';ctx.lineWidth=2.5;ctx.shadowColor='#ff5a5a';ctx.shadowBlur=16;
+   for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(42+i*16,-116+crouch+i*10);ctx.lineTo(112+i*14,-38+crouch+i*8);ctx.stroke();}
+   ctx.restore();
+  } else {
+   ctx.save();ctx.globalAlpha=.85;ctx.strokeStyle='#ff6a95';ctx.lineWidth=4;ctx.shadowColor='#ff4d7d';ctx.shadowBlur=20;
+   ctx.beginPath();ctx.arc(62,-72+crouch,26+Math.sin(frame*.5)*3,-1.1,1.1);ctx.stroke();
+   ctx.strokeStyle='#111';ctx.lineWidth=1.5;ctx.shadowBlur=0;ctx.beginPath();ctx.moveTo(50,-84+crouch);ctx.lineTo(74,-60+crouch);ctx.moveTo(74,-84+crouch);ctx.lineTo(50,-60+crouch);ctx.stroke();
+   ctx.fillStyle='#ffd1df';ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(62,-72+crouch,18,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
+ }
+ // punch impact flash
+ if(a.attack>0 && a.attackType==='punch'){
+  ctx.save();ctx.globalAlpha=.22;ctx.fillStyle=a.accent;ctx.beginPath();ctx.arc(armX+8,armY,14,0,Math.PI*2);ctx.fill();ctx.restore();
+ }
  ctx.restore();
 }
-function draw(){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.8}drawBackground();drawFighter(p1);drawFighter(p2);
- particles.forEach(q=>{ctx.globalAlpha=Math.max(0,q.life/35);ctx.fillStyle=q.color;ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,7);ctx.fill();q.x+=q.vx;q.y+=q.vy;q.vy+=.12;q.life--});ctx.globalAlpha=1;particles=particles.filter(q=>q.life>0);
+function draw(){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.82}drawBackground();
+ // trails for specials
+ [p1,p2].forEach(p=>{p.trail.forEach((t,i)=>{if(t.a>0){ctx.globalAlpha=t.a*(1-i/p.trail.length)*.35;ctx.fillStyle=p.specialColor||p.accent;ctx.beginPath();ctx.ellipse(t.x,t.y,26,36,0,0,Math.PI*2);ctx.fill();}})});ctx.globalAlpha=1;
+ // draw farther fighter first for depth
+ const ordered=[p1,p2].sort((a,b)=>a.y-b.y);
+ ordered.forEach(drawFighter);
+ // name tags
+ [p1,p2].forEach(p=>{ctx.save();ctx.font='700 11px system-ui';ctx.textAlign='center';ctx.fillStyle='#ffffffcc';ctx.fillText(p.name.split(' ')[0],p.x,p.y-p.h-28);ctx.fillStyle=p.accent;ctx.fillRect(p.x-18,p.y-p.h-24,36,3);ctx.restore();});
+ particles.forEach(q=>{ctx.globalAlpha=Math.max(0,q.life/35);ctx.fillStyle=q.color;ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,Math.PI*2);ctx.fill();q.x+=q.vx;q.y+=q.vy;q.vy+=.12;q.life--;});ctx.globalAlpha=1;particles=particles.filter(q=>q.life>0);
+ // subtle floor glow
+ [p1,p2].forEach(p=>{ctx.save();ctx.globalAlpha=.12;ctx.fillStyle=p.accent;ctx.beginPath();ctx.ellipse(p.x,floor+2,50,10,0,0,Math.PI*2);ctx.fill();ctx.restore();});
  if(paused||over){ctx.fillStyle='#080b18bb';ctx.fillRect(0,0,W,H);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='900 48px system-ui';ctx.fillText(paused?'PAUSA':(p1.hp<=0?p2.name+' GANA':p1.name+' GANA'),W/2,H/2);ctx.font='18px system-ui';ctx.fillStyle='#b9c9ff';ctx.fillText(paused?'Pulsa Pausa para continuar':'Pulsa Reiniciar para volver a jugar',W/2,H/2+38)}
- ctx.restore();$('hp1').style.width=p1.hp+'%';$('hp2').style.width=p2.hp+'%';$('en1').style.width=p1.en+'%';$('en2').style.width=p2.en+'%';
+ ctx.restore();$('hp1').style.width=Math.max(0,p1.hp)+'%';$('hp2').style.width=Math.max(0,p2.hp)+'%';$('en1').style.width=Math.max(0,p1.en)+'%';$('en2').style.width=Math.max(0,p2.en)+'%';
 }
-function loop(){frame++;if(!paused&&!over){updateFighter(p1,p2,true);updateFighter(p2,p1,false);if(p1.hp<=0||p2.hp<=0){over=true;$('status').textContent=(p1.hp<=0?p2.name:p1.name)+' gana el combate. ¡Enhorabuena!'}}draw();requestAnimationFrame(loop)}
+function loop(){frame++;if(!paused&&!over){updateFighter(p1,p2,true);updateFighter(p2,p1,false);if(p1.hp<=0||p2.hp<=0){over=true;const won=p1.hp>0; $('status').textContent=(won? p1.name+' gana el combate. ¡Nivel superado!':'Perdiste. '+p2.name+' gana.') + (won?' Pulsa "Siguiente nivel".':' Pulsa Reiniciar.'); $('nextLevel').style.display=won?'inline-block':'none';}}draw();requestAnimationFrame(loop)}
 window.addEventListener('keydown',e=>{let k=e.key.toLowerCase();keys[k]=true;if([' ','arrowup','arrowleft','arrowright'].includes(k))e.preventDefault();if(!e.repeat){if(k==='j')act(p1,'punch');if(k==='k')act(p1,'kick');if(k==='l')act(p1,'special');if(k==='escape')togglePause()}});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 function togglePause(){if(over)return;paused=!paused;$('pause').textContent=paused?'▶ Seguir':'Ⅱ Pausa'}
 document.querySelectorAll('[data-fighter]').forEach(b=>b.addEventListener('click',()=>{selected=b.dataset.fighter;document.querySelectorAll('[data-fighter]').forEach(x=>x.classList.toggle('active',x===b));reset()}));
-$('restart').onclick=reset;$('pause').onclick=togglePause;
+$('restart').onclick=()=>reset(false);$('pause').onclick=togglePause;$('nextLevel').onclick=nextLevel;
 document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;if(k==='j')act(p1,'punch');if(k==='k')act(p1,'kick');if(k==='l')act(p1,'special')});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
 loop();
 })();
